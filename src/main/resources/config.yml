@@ -1,0 +1,26 @@
+bot-token: "DEIN_BOT_TOKEN"
+guild-id: "DEINE_DISCORD_SERVER_ID"
+link-channel-id: "KANAL_ID_FUER_VERLINKUNGS_EMBED"
+chat-channel-id: "KANAL_ID_FUER_INGAME_CHAT"
+verified-role-id: "ROLLEN_ID_FUER_VERIFIZIERTE_SPIELER"
+discord-invite-url: "https://discord.voicenation.net"
+
+rank-mappings:
+  admin: "DISCORD_ROLLEN_ID_ADMIN"
+  moderator: "DISCORD_ROLLEN_ID_MODERATOR"
+  vip: "DISCORD_ROLLEN_ID_VIP"
+
+messages:
+  already-linked: "<red>Dein Minecraft-Account ist bereits mit Discord verknüpft. Nutze <yellow>/discord unlink</yellow>, um die Verknüpfung aufzuheben.</red>"
+  code-created: "<gray>Dein aktueller Verknüpfungscode lautet: </gray>"
+  code-instructions: "<gray>Gib diesen Code im Discord-Verknüpfungskanal über das Verknüpfungs-Panel ein: Klicke auf <green>Account verknüpfen</green> und trage ihn im Modal ein. Der Code verfällt in <yellow>%time%</yellow>. Mit <yellow>/discord</yellow> siehst du alle weiteren Befehle und Optionen.</gray>"
+  code-expired: "<red>Dieser Code ist ungültig oder abgelaufen. Fordere ingame mit <yellow>/discord link</yellow> einen neuen an.</red>"
+  link-success: "<green>Dein Minecraft-Account wurde erfolgreich mit Discord verknüpft.</green>"
+  link-failed: "<red>Dieser Minecraft- oder Discord-Account ist bereits mit einem anderen Account verknüpft.</red>"
+  unlink-success: "<green>Deine Discord-Verknüpfung wurde aufgehoben.</green>"
+  unlink-missing: "<red>Dein Minecraft-Account ist nicht mit Discord verknüpft.</red>"
+  link-required: "Du musst deinen Minecraft-Account zuerst ingame mit /discord link verknüpfen, um in diesem Kanal zu schreiben."
+  discord-unavailable: "<red>Die Discord-Integration ist derzeit nicht verfügbar.</red>"
+  player-only: "<red>Dieser Befehl kann nur im Spiel verwendet werden.</red>"
+  panel-sent: "<green>Das Verknüpfungs-Panel wurde gesendet.</green>"
+  panel-error: "<red>Das Verknüpfungs-Panel konnte nicht gesendet werden.</red>"

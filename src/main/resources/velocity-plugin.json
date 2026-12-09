@@ -1,0 +1,6 @@
+{
+  "id": "voicenation_discord",
+  "name": "VoiceNation Discord",
+  "version": "${version}",
+  "main": "de.voicecrack.voiceNationDiscord.VoiceNationDiscord"
+}
