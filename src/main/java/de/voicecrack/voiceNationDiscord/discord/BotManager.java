@@ -4,6 +4,7 @@ import de.voicecrack.voiceNationDiscord.config.PluginConfig;
 import de.voicecrack.voiceNationDiscord.database.Database;
 import de.voicecrack.voiceNationDiscord.luckperms.RankSyncManager;
 import de.voicecrack.voiceNationDiscord.utils.CodeCacheManager;
+import com.velocitypowered.api.proxy.ProxyServer;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
@@ -13,17 +14,20 @@ import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.session.ReadyEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
-import net.dv8tion.jda.api.requests.GatewayIntent;
-import net.dv8tion.jda.api.utils.messages.MessageCreateData;
-import net.dv8tion.jda.api.utils.messages.MessageCreateBuilder;
 import net.dv8tion.jda.api.interactions.components.buttons.Button;
+import net.dv8tion.jda.api.requests.GatewayIntent;
+import net.dv8tion.jda.api.utils.messages.MessageCreateBuilder;
+import net.dv8tion.jda.api.utils.messages.MessageCreateData;
+import net.luckperms.api.LuckPerms;
 import org.slf4j.Logger;
 
 import java.awt.Color;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import org.jetbrains.annotations.NotNull;
 
 public final class BotManager extends ListenerAdapter implements AutoCloseable {
     public static final String LINK_BUTTON_ID = "link_account";
@@ -40,7 +44,7 @@ public final class BotManager extends ListenerAdapter implements AutoCloseable {
     }
 
     public void start(Database database, CodeCacheManager codeCache, RankSyncManager rankSync,
-                      com.velocitypowered.api.proxy.ProxyServer server) {
+                      ProxyServer server, LuckPerms luckPerms) {
         if (jda != null) {
             throw new IllegalStateException("Discord bot has already been started");
         }
@@ -50,7 +54,7 @@ public final class BotManager extends ListenerAdapter implements AutoCloseable {
         }
 
         try {
-            chatListener = new ChatListener(config, database, server, this::jda, logger);
+            chatListener = new ChatListener(config, database, server, this::jda, luckPerms, logger);
             jda = JDABuilder.createDefault(config.botToken())
                     .enableIntents(GatewayIntent.GUILD_MESSAGES, GatewayIntent.MESSAGE_CONTENT, GatewayIntent.GUILD_MEMBERS)
                     .addEventListeners(
@@ -68,12 +72,12 @@ public final class BotManager extends ListenerAdapter implements AutoCloseable {
         return value == null || value.isBlank() || value.startsWith("DEIN_");
     }
 
-    public boolean isAvailable() {
-        return jda != null && jda.getStatus() == JDA.Status.CONNECTED;
+    public boolean isUnavailable() {
+        return jda == null || jda.getStatus() != JDA.Status.CONNECTED;
     }
 
     @Override
-    public void onReady(ReadyEvent event) {
+    public void onReady(@NotNull ReadyEvent event) {
         readyFuture.complete(null);
         if (chatListener != null) {
             chatListener.initializeWebhook();
@@ -164,7 +168,7 @@ public final class BotManager extends ListenerAdapter implements AutoCloseable {
             config.rankMappings().values().stream()
                     .filter(roleId -> roleId.matches("\\d+"))
                     .map(guild::getRoleById)
-                    .filter(role -> role != null)
+                    .filter(Objects::nonNull)
                     .forEach(roles::add);
             return guild.modifyMemberRoles(member, List.of(), roles).submit();
         }).thenApply(ignored -> null);
@@ -183,7 +187,7 @@ public final class BotManager extends ListenerAdapter implements AutoCloseable {
     }
 
     private Guild getGuild() {
-        if (!isAvailable() || !config.guildId().matches("\\d+")) {
+        if (isUnavailable() || !config.guildId().matches("\\d+")) {
             return null;
         }
         return jda.getGuildById(config.guildId());

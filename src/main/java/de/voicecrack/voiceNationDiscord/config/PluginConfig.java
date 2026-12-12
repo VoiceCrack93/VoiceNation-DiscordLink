@@ -1,5 +1,6 @@
 package de.voicecrack.voiceNationDiscord.config;
 
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -15,7 +16,12 @@ import java.util.Map;
 
 public final class PluginConfig {
     private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
-    private static final String DEFAULT_CODE_INSTRUCTIONS = "<gray>Gib diesen Code im Discord-Verknüpfungskanal über das Verknüpfungs-Panel ein: Klicke auf <green>Account verknüpfen</green> und trage ihn im Modal ein. Der Code verfällt in <yellow>%time%</yellow>. Mit <yellow>/discord</yellow> siehst du alle weiteren Befehle und Optionen.</gray>";
+    private static final String DEFAULT_CODE_INSTRUCTIONS = "<gray><newline>"
+            + "<green>1.</green> Klicke oben auf den Code, um ihn zu kopieren.<newline>"
+            + "<green>2.</green> Klicke auf Discord im Verknüpfungs-Kanal auf "
+            + "<yellow>Account verknüpfen</yellow>.<newline>"
+            + "<green>3.</green> Gib den Code im Fenster ein. Er ist "
+            + "<yellow>%time%</yellow> gültig (maximal 5 Minuten).</gray>";
 
     private final String botToken;
     private final String guildId;
@@ -82,11 +88,11 @@ public final class PluginConfig {
         return Map.copyOf(result);
     }
 
-    public net.kyori.adventure.text.Component message(String key) {
+    public Component message(String key) {
         return MINI_MESSAGE.deserialize(rawMessage(key));
     }
 
-    public net.kyori.adventure.text.Component message(String key, String placeholder, String value) {
+    public Component message(String key, String placeholder, String value) {
         return MINI_MESSAGE.deserialize(rawMessage(key).replace("%" + placeholder + "%", value));
     }
 

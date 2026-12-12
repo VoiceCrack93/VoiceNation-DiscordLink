@@ -40,11 +40,16 @@ public final class DiscordCommand implements SimpleCommand {
         String[] arguments = invocation.arguments();
         if (arguments.length == 0) {
             Component invite = MINI_MESSAGE.deserialize(
-                    "<gray>Tritt jetzt unserem <blue><bold>Discord Server</bold></blue> bei!</gray>")
-                    .clickEvent(ClickEvent.openUrl(config.inviteUrl()))
-                    .hoverEvent(HoverEvent.showText(MINI_MESSAGE.deserialize(
-                            "<yellow>Klicke, um discord.voicenation.net zu öffnen</yellow>")));
-            invocation.source().sendMessage(invite);
+                            "<gray>Besuche den offiziellen <blue><bold>VoiceNation-Discord</bold></blue>: </gray>")
+                    .append(MINI_MESSAGE.deserialize(
+                                    "<aqua><underlined>discord.voicenation.net</underlined></aqua>")
+                            .clickEvent(ClickEvent.openUrl(config.inviteUrl()))
+                            .hoverEvent(HoverEvent.showText(MINI_MESSAGE.deserialize(
+                                    "<yellow>Klicke, um den Discord-Server zu öffnen</yellow>"))))
+                    .append(MINI_MESSAGE.deserialize(
+                            "<newline><gray>Verknüpfe deinen Account mit <yellow>/discord link</yellow>, "
+                                    + "um deine Ränge zu synchronisieren und im Discord-Chat mitzuschreiben.</gray>"));
+            sendPadded(invocation.source(), invite);
             return;
         }
 
@@ -65,15 +70,15 @@ public final class DiscordCommand implements SimpleCommand {
         database.findByUuid(player.getUniqueId()).whenComplete((account, error) -> {
             if (error != null) {
                 logger.error("Could not check link status for player {}.", player.getUniqueId(), error);
-                player.sendMessage(config.message("discord-unavailable"));
+                sendPadded(player, config.message("discord-unavailable"));
                 return;
             }
             if (account.isPresent()) {
-                player.sendMessage(config.message("already-linked"));
+                sendPadded(player, config.message("already-linked"));
                 return;
             }
-            if (!botManager.isAvailable()) {
-                player.sendMessage(config.message("discord-unavailable"));
+            if (botManager.isUnavailable()) {
+                sendPadded(player, config.message("discord-unavailable"));
                 return;
             }
             CodeCacheManager.LinkCode linkCode = codeCache.getOrCreate(player.getUniqueId(), player.getUsername());
@@ -86,7 +91,7 @@ public final class DiscordCommand implements SimpleCommand {
             long seconds = remainingNanos == 0 ? 0
                     : TimeUnit.NANOSECONDS.toSeconds(remainingNanos - 1) + 1;
             String remaining = formatRemainingTime(seconds);
-            player.sendMessage(config.message("code-created").append(codeComponent)
+            sendPadded(player, config.message("code-created").append(codeComponent)
                     .append(Component.newline())
                     .append(config.message("code-instructions", "time", remaining)));
         });
@@ -112,30 +117,36 @@ public final class DiscordCommand implements SimpleCommand {
         database.unlinkAccount(player.getUniqueId()).whenComplete((account, error) -> {
             if (error != null) {
                 logger.error("Could not unlink Minecraft account for player {}.", player.getUniqueId(), error);
-                player.sendMessage(config.message("discord-unavailable"));
+                sendPadded(player, config.message("discord-unavailable"));
                 return;
             }
             if (account.isEmpty()) {
-                player.sendMessage(config.message("unlink-missing"));
+                sendPadded(player, config.message("unlink-missing"));
                 return;
             }
 
             codeCache.removeForPlayer(player.getUniqueId());
-            if (!botManager.isAvailable()) {
+            if (botManager.isUnavailable()) {
                 logger.warn("Deleted link for {}, but Discord role cleanup is unavailable.", player.getUniqueId());
-                player.sendMessage(config.message("discord-unavailable"));
+                sendPadded(player, config.message("discord-unavailable"));
                 return;
             }
             botManager.removeLinkedRoles(account.get().discordId()).whenComplete((ignored, roleError) -> {
                 if (roleError != null) {
                     logger.error("Account link for {} was deleted, but Discord role cleanup failed.",
                             player.getUniqueId(), roleError);
-                    player.sendMessage(config.message("discord-unavailable"));
+                    sendPadded(player, config.message("discord-unavailable"));
                     return;
                 }
-                player.sendMessage(config.message("unlink-success"));
+                sendPadded(player, config.message("unlink-success"));
             });
         });
+    }
+
+    private void sendPadded(com.velocitypowered.api.command.CommandSource source, Component message) {
+        source.sendMessage(Component.empty());
+        source.sendMessage(message);
+        source.sendMessage(Component.empty());
     }
 
     private void sendPanel(Invocation invocation) {
@@ -143,7 +154,7 @@ public final class DiscordCommand implements SimpleCommand {
             invocation.source().sendMessage(Component.text("Dazu hast du keine Berechtigung.", NamedTextColor.RED));
             return;
         }
-        if (!botManager.isAvailable()) {
+        if (botManager.isUnavailable()) {
             invocation.source().sendMessage(config.message("discord-unavailable"));
             return;
         }

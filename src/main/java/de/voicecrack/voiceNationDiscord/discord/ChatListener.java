@@ -2,23 +2,31 @@ package de.voicecrack.voiceNationDiscord.discord;
 
 import de.voicecrack.voiceNationDiscord.config.PluginConfig;
 import de.voicecrack.voiceNationDiscord.database.Database;
+import de.voicecrack.voiceNationDiscord.database.LinkedAccount;
+import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.player.PlayerChatEvent;
+import com.velocitypowered.api.proxy.ProxyServer;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.Permission;
-import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.Webhook;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import com.velocitypowered.api.event.player.PlayerChatEvent;
-import com.velocitypowered.api.event.Subscribe;
-import com.velocitypowered.api.proxy.ProxyServer;
+import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import net.luckperms.api.LuckPerms;
+import net.luckperms.api.model.group.Group;
+import net.luckperms.api.model.user.User;
+import net.luckperms.api.query.QueryOptions;
 import org.slf4j.Logger;
 
 import java.awt.Color;
 import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
@@ -29,16 +37,18 @@ public final class ChatListener extends ListenerAdapter {
     private final Database database;
     private final ProxyServer server;
     private final Supplier<JDA> jdaSupplier;
+    private final LuckPerms luckPerms;
     private final Logger logger;
     private final AtomicBoolean webhookLookupStarted = new AtomicBoolean();
     private volatile Webhook chatWebhook;
 
     public ChatListener(PluginConfig config, Database database, ProxyServer server,
-                        Supplier<JDA> jdaSupplier, Logger logger) {
+                        Supplier<JDA> jdaSupplier, LuckPerms luckPerms, Logger logger) {
         this.config = config;
         this.database = database;
         this.server = server;
         this.jdaSupplier = jdaSupplier;
+        this.luckPerms = luckPerms;
         this.logger = logger;
     }
 
@@ -62,7 +72,7 @@ public final class ChatListener extends ListenerAdapter {
             Webhook existing = webhooks.stream()
                     .filter(webhook -> WEBHOOK_NAME.equals(webhook.getName()))
                     .filter(webhook -> {
-                        User owner = webhook.getOwnerAsUser();
+                        var owner = webhook.getOwnerAsUser();
                         return owner != null && owner.getId().equals(botId);
                     })
                     .findFirst()
@@ -101,39 +111,46 @@ public final class ChatListener extends ListenerAdapter {
             }
             if (account.isEmpty()) {
                 event.getMessage().delete().queue(
-                        ignored -> { },
+                        ignored -> {
+                        },
                         failure -> logger.warn("Could not delete message from unlinked Discord user {}.", discordId, failure));
                 event.getAuthor().openPrivateChannel().flatMap(channel ->
                         channel.sendMessage(config.plainMessage("link-required"))).queue(
-                        ignored -> { },
+                        ignored -> {
+                        },
                         failure -> logger.warn("Could not DM unlinked Discord user {}.", discordId, failure));
                 return;
             }
 
-            String content = event.getMessage().getContentDisplay()
-                    .replace("@everyone", "everyone")
-                    .replace("@here", "here");
-            if (content.length() > 2000) {
-                content = content.substring(0, 2000);
-            }
-            Component message = Component.text("[Discord] ", NamedTextColor.BLUE)
-                    .append(Component.text(account.get().minecraftName() + ": ", NamedTextColor.GRAY))
-                    .append(Component.text(content, NamedTextColor.WHITE));
-            server.getAllPlayers().forEach(player -> {
-                player.sendMessage(Component.empty());
-                player.sendMessage(message);
-                player.sendMessage(Component.empty());
-            });
+            forwardDiscordMessage(account.get(), event.getMessage().getContentDisplay());
         });
     }
 
-    @Subscribe
+    @Subscribe(priority = Short.MAX_VALUE)
     public void onPlayerChat(PlayerChatEvent event) {
-        if (!event.getResult().isAllowed()) {
-            return;
+        forwardMinecraftMessage(event.getPlayer().getUniqueId(), event.getPlayer().getUsername(),
+                event.getMessage());
+    }
+
+    private void forwardDiscordMessage(LinkedAccount account, String content) {
+        String messageContent = content.replace("@everyone", "everyone")
+                .replace("@here", "here");
+        if (messageContent.length() > 2000) {
+            messageContent = messageContent.substring(0, 2000);
         }
-        String content = event.getMessage();
-        if (content.isBlank()) {
+        Component message = Component.text("[Discord] ", NamedTextColor.BLUE)
+                .append(Component.text(account.minecraftName() + ": ", NamedTextColor.GRAY))
+                .append(Component.text(messageContent, NamedTextColor.WHITE));
+        server.getAllPlayers().forEach(player -> player.sendMessage(message));
+    }
+
+    public void onCarbonChatMessage(UUID playerId, String username, String content) {
+        forwardMinecraftMessage(playerId, username, content);
+    }
+
+    private void forwardMinecraftMessage(UUID playerId, String username, String content) {
+        content = sanitizeMinecraftMessage(content);
+        if (content.isBlank() || content.stripLeading().startsWith("/")) {
             return;
         }
         TextChannel channel = resolveChatChannel();
@@ -141,42 +158,100 @@ public final class ChatListener extends ListenerAdapter {
             return;
         }
 
-        String sanitizedContent = content.replace("@everyone", "everyone").replace("@here", "here");
-        String messageContent = sanitizedContent.length() > 4000
-                ? sanitizedContent.substring(0, 4000) : sanitizedContent;
+        String messageContent = content.length() > 4000 ? content.substring(0, 4000) : content;
+        String webhookUsername = "[" + rankName(playerId) + "] " + username;
         Webhook webhook = chatWebhook;
         if (webhook != null) {
             webhook.sendMessage(messageContent)
-                    .setUsername(event.getPlayer().getUsername())
-                    .setAvatarUrl(avatarUrl(event))
+                    .setUsername(webhookUsername)
+                    .setAvatarUrl(avatarUrl(playerId))
                     .setAllowedMentions(List.of())
                     .queue(
-                            ignored -> { },
+                            ignored -> {
+                            },
                             failure -> {
                                 logger.warn("Could not send Minecraft chat through the webhook; falling back to bot message.",
                                         failure);
                                 chatWebhook = null;
-                                sendFallbackMessage(channel, event, messageContent);
+                                sendFallbackMessage(channel, playerId, webhookUsername, messageContent);
                             });
             return;
         }
-        sendFallbackMessage(channel, event, messageContent);
+        sendFallbackMessage(channel, playerId, webhookUsername, messageContent);
     }
 
-    private void sendFallbackMessage(TextChannel channel, PlayerChatEvent event, String content) {
+    static String sanitizeMinecraftMessage(String content) {
+        return stripLegacyColorCodes(content)
+                .replaceAll("(?i)@everyone", "everyone")
+                .replaceAll("(?i)@here", "here")
+                .replaceAll("<@[^>]+>", "");
+    }
+
+    private static String stripLegacyColorCodes(String content) {
+        return content.replaceAll("(?i)§[0-9a-fk-orx]", "")
+                .replaceAll("(?i)&[0-9a-fk-or]", "");
+    }
+
+    private String rankName(UUID playerId) {
+        User user = luckPerms.getUserManager().getUser(playerId);
+        if (user == null) {
+            return "Player";
+        }
+        String primaryGroup = user.getPrimaryGroup();
+        if (primaryGroup.isBlank()) {
+            return "Player";
+        }
+        String configuredGroup = config.rankMappings().keySet().stream()
+                .filter(group -> group.equalsIgnoreCase(primaryGroup))
+                .findFirst()
+                .orElse(primaryGroup);
+        Group group = luckPerms.getGroupManager().getGroup(configuredGroup);
+        String displayName = group == null ? null : group.getDisplayName();
+        if (displayName == null || displayName.isBlank()) {
+            QueryOptions queryOptions = luckPerms.getContextManager().getQueryOptions(user)
+                    .orElseGet(() -> luckPerms.getContextManager().getStaticQueryOptions());
+            displayName = group == null
+                    ? null
+                    : group.getCachedData().getMetaData(queryOptions).getPrefix();
+        }
+        if (displayName == null || displayName.isBlank()) {
+            displayName = configuredGroup;
+        }
+        String plainRank = stripLegacyColorCodes(PlainTextComponentSerializer.plainText()
+                .serialize(MiniMessage.miniMessage().deserialize(displayName))).trim();
+        if (plainRank.startsWith("[") && plainRank.contains("]")) {
+            plainRank = plainRank.substring(1, plainRank.indexOf(']')).trim();
+        }
+        if (plainRank.isBlank() || plainRank.equalsIgnoreCase("default")) {
+            return "Player";
+        }
+        return switch (plainRank.toLowerCase(Locale.ROOT)) {
+            case "owner" -> "Owner";
+            case "admin" -> "Admin";
+            case "mod", "moderator" -> "Mod";
+            case "ultra" -> "Ultra";
+            case "elite" -> "Elite";
+            case "pro" -> "Pro";
+            case "premium" -> "Premium";
+            case "player" -> "Player";
+            default -> plainRank;
+        };
+    }
+
+    private void sendFallbackMessage(TextChannel channel, UUID playerId, String username, String content) {
         EmbedBuilder embed = new EmbedBuilder()
-                .setAuthor(event.getPlayer().getUsername(), null,
-                        avatarUrl(event))
+                .setAuthor(username, null, avatarUrl(playerId))
                 .setDescription(content)
                 .setColor(new Color(75, 135, 220));
         channel.sendMessageEmbeds(embed.build()).setAllowedMentions(List.of()).queue(
-                ignored -> { },
+                ignored -> {
+                },
                 failure -> logger.warn("Could not forward Minecraft chat from {} to Discord.",
-                        event.getPlayer().getUsername(), failure));
+                        username, failure));
     }
 
-    private String avatarUrl(PlayerChatEvent event) {
-        return "https://mc-heads.net/avatar/" + event.getPlayer().getUniqueId() + "/128";
+    private String avatarUrl(UUID playerId) {
+        return "https://mc-heads.net/avatar/" + playerId + "/128";
     }
 
     private TextChannel resolveChatChannel() {

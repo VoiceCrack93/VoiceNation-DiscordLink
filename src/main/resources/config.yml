@@ -12,12 +12,12 @@ rank-mappings:
 
 messages:
   already-linked: "<red>Dein Minecraft-Account ist bereits mit Discord verknüpft. Nutze <yellow>/discord unlink</yellow>, um die Verknüpfung aufzuheben.</red>"
-  code-created: "<gray>Dein aktueller Verknüpfungscode lautet: </gray>"
-  code-instructions: "<gray>Gib diesen Code im Discord-Verknüpfungskanal über das Verknüpfungs-Panel ein: Klicke auf <green>Account verknüpfen</green> und trage ihn im Modal ein. Der Code verfällt in <yellow>%time%</yellow>. Mit <yellow>/discord</yellow> siehst du alle weiteren Befehle und Optionen.</gray>"
+  code-created: "<gray>Dein Verknüpfungscode (zum Kopieren anklicken): </gray>"
+  code-instructions: "<gray><newline><green>1.</green> Klicke oben auf den Code, um ihn zu kopieren.<newline><green>2.</green> Klicke auf Discord im Verknüpfungs-Kanal auf <yellow>Account verknüpfen</yellow>.<newline><green>3.</green> Gib den Code im Fenster ein. Er ist <yellow>%time%</yellow> gültig (maximal 5 Minuten).</gray>"
   code-expired: "<red>Dieser Code ist ungültig oder abgelaufen. Fordere ingame mit <yellow>/discord link</yellow> einen neuen an.</red>"
   link-success: "<green>Dein Minecraft-Account wurde erfolgreich mit Discord verknüpft.</green>"
   link-failed: "<red>Dieser Minecraft- oder Discord-Account ist bereits mit einem anderen Account verknüpft.</red>"
-  unlink-success: "<green>Deine Discord-Verknüpfung wurde aufgehoben.</green>"
+  unlink-success: "<green>Deine Verknüpfung wurde aufgehoben. Alle synchronisierten Rang-Rollen wurden von deinem Discord-Account entfernt.</green>"
   unlink-missing: "<red>Dein Minecraft-Account ist nicht mit Discord verknüpft.</red>"
   link-required: "Du musst deinen Minecraft-Account zuerst ingame mit /discord link verknüpfen, um in diesem Kanal zu schreiben."
   discord-unavailable: "<red>Die Discord-Integration ist derzeit nicht verfügbar.</red>"

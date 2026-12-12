@@ -1,17 +1,143 @@
 package de.voicecrack.voiceNationDiscord;
 
 import com.google.inject.Inject;
-import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.connection.PostLoginEvent;
+import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
+import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
+import com.velocitypowered.api.plugin.Dependency;
+import com.velocitypowered.api.plugin.Plugin;
+import com.velocitypowered.api.plugin.annotation.DataDirectory;
+import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.scheduler.ScheduledTask;
+import de.voicecrack.voiceNationDiscord.commands.DiscordCommand;
+import de.voicecrack.voiceNationDiscord.config.PluginConfig;
+import de.voicecrack.voiceNationDiscord.database.Database;
+import de.voicecrack.voiceNationDiscord.discord.BotManager;
+import de.voicecrack.voiceNationDiscord.discord.ChatListener;
+import de.voicecrack.voiceNationDiscord.luckperms.RankSyncManager;
+import de.voicecrack.voiceNationDiscord.utils.CodeCacheManager;
+import net.luckperms.api.LuckPerms;
+import net.luckperms.api.LuckPermsProvider;
+import net.luckperms.api.event.EventSubscription;
+import net.luckperms.api.event.user.UserDataRecalculateEvent;
 import org.slf4j.Logger;
 
-public class VoiceNationDiscord {
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Duration;
+
+@Plugin(
+        id = "voicenation-discord",
+        name = "VoiceNation Discord",
+        version = "0.1.2",
+        dependencies = {
+                @Dependency(id = "luckperms"),
+                @Dependency(id = "carbonchat", optional = true)
+        }
+)
+public final class VoiceNationDiscord {
+    private final ProxyServer server;
+    private final Logger logger;
+    private final Path dataDirectory;
+
+    private Database database;
+    private BotManager botManager;
+    private RankSyncManager rankSyncManager;
+    private AutoCloseable carbonChatBridge;
+    private EventSubscription<UserDataRecalculateEvent> luckPermsSubscription;
+    private ScheduledTask cleanupTask;
 
     @Inject
-    private Logger logger;
+    public VoiceNationDiscord(ProxyServer server, Logger logger, @DataDirectory Path dataDirectory) {
+        this.server = server;
+        this.logger = logger;
+        this.dataDirectory = dataDirectory;
+    }
 
     @Subscribe
     public void onProxyInitialization(ProxyInitializeEvent event) {
-        // Plugin initialization logic goes here
+        try {
+            PluginConfig config = PluginConfig.load(dataDirectory);
+            database = new Database(dataDirectory.resolve("linked-accounts.sqlite"));
+            CodeCacheManager codeCache = new CodeCacheManager();
+            botManager = new BotManager(config, logger);
+            LuckPerms luckPerms = LuckPermsProvider.get();
+            rankSyncManager = new RankSyncManager(config, database, botManager, luckPerms, logger);
+
+            botManager.start(database, codeCache, rankSyncManager, server, luckPerms);
+            if (botManager.chatListener() != null) {
+                if (server.getPluginManager().isLoaded("carbonchat")) {
+                    carbonChatBridge = createCarbonChatBridge(botManager.chatListener());
+                } else {
+                    server.getEventManager().register(this, botManager.chatListener());
+                }
+            }
+            server.getCommandManager().register(
+                    server.getCommandManager().metaBuilder("discord").plugin(this).build(),
+                    new DiscordCommand(config, database, codeCache, botManager, logger));
+            luckPermsSubscription = luckPerms.getEventBus().subscribe(this, UserDataRecalculateEvent.class,
+                    eventData -> rankSyncManager.sync(eventData.getUser()));
+            cleanupTask = server.getScheduler().buildTask(this, codeCache::cleanExpired)
+                    .repeat(Duration.ofSeconds(30))
+                    .schedule();
+
+            logger.info("VoiceNation Discord initialized.");
+        } catch (IOException | RuntimeException exception) {
+            logger.error("VoiceNation Discord could not be initialized.", exception);
+            closeResources();
+            throw new IllegalStateException("VoiceNation Discord initialization failed", exception);
+        }
+    }
+
+    @Subscribe
+    public void onPlayerJoin(PostLoginEvent event) {
+        if (rankSyncManager != null) {
+            rankSyncManager.sync(event.getPlayer().getUniqueId());
+        }
+    }
+
+    @Subscribe
+    public void onProxyShutdown(ProxyShutdownEvent event) {
+        closeResources();
+    }
+
+    private void closeResources() {
+        if (cleanupTask != null) {
+            cleanupTask.cancel();
+            cleanupTask = null;
+        }
+        if (luckPermsSubscription != null) {
+            luckPermsSubscription.close();
+            luckPermsSubscription = null;
+        }
+        if (carbonChatBridge != null) {
+            try {
+                carbonChatBridge.close();
+            } catch (Exception exception) {
+                logger.error("Could not unregister the CarbonChat chat listener.", exception);
+            }
+            carbonChatBridge = null;
+        }
+        if (botManager != null) {
+            botManager.close();
+            botManager = null;
+        }
+        if (database != null) {
+            database.close();
+            database = null;
+        }
+    }
+
+    private AutoCloseable createCarbonChatBridge(ChatListener chatListener) {
+        try {
+            Class<?> bridgeClass = Class.forName(
+                    "de.voicecrack.voiceNationDiscord.discord.CarbonChatBridge");
+            return (AutoCloseable) bridgeClass.getConstructor(ChatListener.class)
+                    .newInstance(chatListener);
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("CarbonChat is loaded but its chat listener could not be registered.",
+                    exception);
+        }
     }
 }
