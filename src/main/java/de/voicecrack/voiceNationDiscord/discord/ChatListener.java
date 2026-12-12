@@ -25,13 +25,13 @@ import org.slf4j.Logger;
 
 import java.awt.Color;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 public final class ChatListener extends ListenerAdapter {
     private static final String WEBHOOK_NAME = "VoiceNation Chat";
+    private static final String DEFAULT_RANK_PREFIX = "Player |";
 
     private final PluginConfig config;
     private final Database database;
@@ -159,7 +159,7 @@ public final class ChatListener extends ListenerAdapter {
         }
 
         String messageContent = content.length() > 4000 ? content.substring(0, 4000) : content;
-        String webhookUsername = "[" + rankName(playerId) + "] " + username;
+        String webhookUsername = formatWebhookUsername(rankPrefix(playerId), username);
         Webhook webhook = chatWebhook;
         if (webhook != null) {
             webhook.sendMessage(messageContent)
@@ -192,50 +192,62 @@ public final class ChatListener extends ListenerAdapter {
                 .replaceAll("(?i)&[0-9a-fk-or]", "");
     }
 
-    private String rankName(UUID playerId) {
+    static String formatWebhookUsername(String rankPrefix, String username) {
+        return cleanRankPrefix(rankPrefix) + " " + username;
+    }
+
+    private String rankPrefix(UUID playerId) {
         User user = luckPerms.getUserManager().getUser(playerId);
         if (user == null) {
-            return "Player";
+            return DEFAULT_RANK_PREFIX;
         }
         String primaryGroup = user.getPrimaryGroup();
         if (primaryGroup.isBlank()) {
-            return "Player";
+            return DEFAULT_RANK_PREFIX;
         }
         String configuredGroup = config.rankMappings().keySet().stream()
                 .filter(group -> group.equalsIgnoreCase(primaryGroup))
                 .findFirst()
                 .orElse(primaryGroup);
+        QueryOptions queryOptions = luckPerms.getContextManager().getQueryOptions(user)
+                .orElseGet(() -> luckPerms.getContextManager().getStaticQueryOptions());
+        String prefix = user.getCachedData().getMetaData(queryOptions).getPrefix();
+        if (prefix != null && !prefix.isBlank()) {
+            return prefix;
+        }
+
         Group group = luckPerms.getGroupManager().getGroup(configuredGroup);
-        String displayName = group == null ? null : group.getDisplayName();
+        if (group == null) {
+            return DEFAULT_RANK_PREFIX;
+        }
+        prefix = group.getCachedData().getMetaData(queryOptions).getPrefix();
+        if (prefix != null && !prefix.isBlank()) {
+            return prefix;
+        }
+
+        String displayName = group.getDisplayName();
         if (displayName == null || displayName.isBlank()) {
-            QueryOptions queryOptions = luckPerms.getContextManager().getQueryOptions(user)
-                    .orElseGet(() -> luckPerms.getContextManager().getStaticQueryOptions());
-            displayName = group == null
-                    ? null
-                    : group.getCachedData().getMetaData(queryOptions).getPrefix();
+            displayName = group.getName();
         }
-        if (displayName == null || displayName.isBlank()) {
-            displayName = configuredGroup;
+        if (displayName.equalsIgnoreCase("default")) {
+            return DEFAULT_RANK_PREFIX;
         }
-        String plainRank = stripLegacyColorCodes(PlainTextComponentSerializer.plainText()
-                .serialize(MiniMessage.miniMessage().deserialize(displayName))).trim();
-        if (plainRank.startsWith("[") && plainRank.contains("]")) {
-            plainRank = plainRank.substring(1, plainRank.indexOf(']')).trim();
+        return displayName.stripTrailing().endsWith("|") ? displayName : displayName + " |";
+    }
+
+    private static String cleanRankPrefix(String prefix) {
+        if (prefix == null || prefix.isBlank()) {
+            return DEFAULT_RANK_PREFIX;
         }
-        if (plainRank.isBlank() || plainRank.equalsIgnoreCase("default")) {
-            return "Player";
+        String cleanPrefix = PlainTextComponentSerializer.plainText()
+                .serialize(MiniMessage.miniMessage().deserialize(stripLegacyColorCodes(prefix)))
+                .trim();
+        if (cleanPrefix.startsWith("[") && cleanPrefix.endsWith("]")) {
+            cleanPrefix = cleanPrefix.substring(1, cleanPrefix.length() - 1).trim();
         }
-        return switch (plainRank.toLowerCase(Locale.ROOT)) {
-            case "owner" -> "Owner";
-            case "admin" -> "Admin";
-            case "mod", "moderator" -> "Mod";
-            case "ultra" -> "Ultra";
-            case "elite" -> "Elite";
-            case "pro" -> "Pro";
-            case "premium" -> "Premium";
-            case "player" -> "Player";
-            default -> plainRank;
-        };
+        return cleanPrefix.isBlank() || cleanPrefix.equalsIgnoreCase("default")
+                ? DEFAULT_RANK_PREFIX
+                : cleanPrefix;
     }
 
     private void sendFallbackMessage(TextChannel channel, UUID playerId, String username, String content) {

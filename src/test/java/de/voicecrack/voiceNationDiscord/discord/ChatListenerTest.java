@@ -12,4 +12,16 @@ class ChatListenerTest {
         assertEquals("RedBold &x Green everyone here plain",
                 ChatListener.sanitizeMinecraftMessage(content));
     }
+
+    @Test
+    void formatsWebhookUsernameWithPlainLuckPermsPrefix() {
+        assertEquals("Owner | VoiceCrack93",
+                ChatListener.formatWebhookUsername("<gold>[Owner |]</gold> §r", "VoiceCrack93"));
+    }
+
+    @Test
+    void usesPlayerPrefixWhenWebhookRankIsMissing() {
+        assertEquals("Player | Spielername",
+                ChatListener.formatWebhookUsername("", "Spielername"));
+    }
 }
